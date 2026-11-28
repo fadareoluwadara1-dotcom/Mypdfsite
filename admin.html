@@ -1,0 +1,62 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin</title><link rel="stylesheet" href="style.css"></head><body>
+<header><h1>Admin dashboard</h1><button id="out" hidden>Sign out</button></header>
+<main><form id="login" style="max-width:360px;margin:2rem auto"><h2>Sign in</h2><p id="lerr" style="color:var(--pb)"></p><input id="em" type="email" placeholder="Email" required autocomplete="username"><input id="pw" type="password" placeholder="Password" required autocomplete="current-password"><button>Sign in</button></form>
+<div id="app" hidden><nav id="nav"></nav><div id="view"></div></div></main>
+<dialog id="dlg"><form id="df"></form></dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script><script src="config.js"></script>
+<script>
+const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY),$=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(m,e){const t=document.createElement('div');t.id='toast';t.className=e?'err':'';t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),3500)}
+const V=$('#view'),TABS={overview:'Overview',pdfs:'PDFs',products:'Products',requests:'Requests'};
+$('#nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button id="n-${k}" onclick="tab('${k}')">${v}</button>`).join('');
+function tab(k){for(const t in TABS)$('#n-'+t).className=t==k?'on':'';V.innerHTML='<p>Loading…</p>';views[k]().catch(e=>V.innerHTML=`<div class="empty">${esc(e.message)}</div>`)}
+$('#login').onsubmit=async e=>{e.preventDefault();const {error}=await sb.auth.signInWithPassword({email:$('#em').value,password:$('#pw').value});error?$('#lerr').textContent=error.message:gate()};
+$('#out').onclick=async()=>{await sb.auth.signOut();location.reload()};
+async function gate(){const {data}=await sb.from('admins').select('user_id').maybeSingle();
+ if(!data){await sb.auth.signOut();$('#lerr').textContent='This account is not an administrator.';return}
+ $('#login').hidden=true;$('#app').hidden=false;$('#out').hidden=false;tab('overview')}
+sb.auth.getSession().then(({data})=>data.session&&gate());
+function upload(bucket,path,file,onp){return new Promise(async(res,rej)=>{const {data:{session}}=await sb.auth.getSession(),x=new XMLHttpRequest();
+ x.open('POST',`${SUPABASE_URL}/storage/v1/object/${bucket}/${path}`);x.setRequestHeader('Authorization','Bearer '+session.access_token);x.setRequestHeader('apikey',SUPABASE_KEY);x.setRequestHeader('Content-Type',file.type);
+ x.upload.onprogress=e=>onp&&onp(e.loaded/e.total);x.onload=()=>x.status<300?res():rej(new Error(JSON.parse(x.responseText||'{}').message||'Upload failed'));x.onerror=()=>rej(new Error('Network error'));x.send(file)})}
+const ext=f=>(f.name.match(/\.\w+$/)||[''])[0].toLowerCase(),rid=f=>crypto.randomUUID()+ext(f);
+function dialog(title,html,fn){$('#df').innerHTML=`<h3>${title}</h3>${html}<button class="s">Save</button> <button type="button" onclick="dlg.close()">Cancel</button>`;
+ $('#df').onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;try{await fn(new FormData($('#df')),b);dlg.close()}catch(er){toast(er.message,1)}b.disabled=false};dlg.showModal()}
+const pdfOk=f=>f.type=='application/pdf'&&f.size<=20971520?null:'Only PDF files up to 20 MB are allowed.';
+const views={
+async overview(){const {data:s,error}=await sb.rpc('stats');if(error)throw error;
+ const C=[['Visitors today',s.today],['Visitors this month',s.month],['Visitors this year',s.year],['Visitors overall',s.total],['Uploaded PDFs',s.pdfs],['PDF requests',s.requests],['Pending',s.pending],['Approved',s.approved],['Rejected',s.rejected],['Products',s.products]];
+ let h='<div class="grid">'+C.map(([k,v])=>`<div class="card stat"><b>${v}</b>${k}</div>`).join('')+'</div>';
+ for(const u of['day','month','year']){const {data}=await sb.rpc('visit_series',{unit:u}),m=Math.max(1,...data.map(r=>r.n));
+  h+=`<h2>Visitors per ${u}</h2>`+(data.length?data.map(r=>`<div class="bar"><span>${r.period.slice(0,u=='year'?4:u=='month'?7:10)}</span><i style="width:${r.n/m*70}%"></i><span>${r.n}</span></div>`).join(''):'<div class="empty">No visits recorded yet.</div>')}
+ V.innerHTML=h},
+async pdfs(){const {data,error}=await sb.from('pdfs').select('*').order('created_at',{ascending:false});if(error)throw error;
+ V.innerHTML=`<h2>PDF documents</h2><input type="file" id="pf" accept="application/pdf" multiple><div id="ups"></div>`+(data.length?data.map(p=>`<div class="row"><div><b>${esc(p.title)}</b><br>${esc(p.description)}</div><div><button onclick="editPdf('${p.id}')">Edit</button> <button class="s" onclick="replacePdf('${p.id}')">Replace</button> <button class="d" onclick="delPdf('${p.id}')">Delete</button></div></div>`).join(''):'<div class="empty">No PDFs uploaded yet.</div>');
+ $('#pf').onchange=async e=>{for(const f of e.target.files){const d=document.createElement('div');d.innerHTML=`${esc(f.name)}<progress value="0" max="1"></progress><small>Uploading…</small>`;$('#ups').append(d);
+  try{const bad=pdfOk(f);if(bad)throw new Error(bad);const path=rid(f);await upload('pdfs',path,f,r=>d.querySelector('progress').value=r);
+   const {error}=await sb.from('pdfs').insert({title:f.name.replace(/\.pdf$/i,''),path});if(error){await sb.storage.from('pdfs').remove([path]);throw error}d.querySelector('small').textContent='✔ Uploaded'}
+  catch(er){d.querySelector('small').textContent='✘ Failed: '+er.message}}
+  setTimeout(views.pdfs,1200)}},
+async products(){const {data,error}=await sb.from('products').select('*').order('created_at',{ascending:false});if(error)throw error;window._pr=data;
+ V.innerHTML=`<h2>Products</h2><button onclick="prodForm()">Add product</button>`+(data.length?data.map(p=>`<div class="row"><div><b>${esc(p.name)}</b> <span class="tag">${esc(p.buy_text)}</span><br>${esc(p.buy_url)}</div><div><button onclick="prodForm('${p.id}')">Edit</button> <button class="d" onclick="delProd('${p.id}')">Delete</button></div></div>`).join(''):'<div class="empty">No products yet.</div>')},
+async requests(){const f=window._rf||'';let q=sb.from('pdf_requests').select('*,pdfs(title)').order('created_at',{ascending:false});if(f)q=q.eq('status',f);const {data,error}=await q;if(error)throw error;
+ V.innerHTML=`<h2>PDF requests</h2><select id="rf">${['','pending','approved','rejected'].map(s=>`<option value="${s}" ${s==f?'selected':''}>${s||'All statuses'}</option>`).join('')}</select>`+(data.length?data.map(r=>`<div class="row"><div><b>${esc(r.pdfs?.title)}</b> <span class="tag">${r.status}</span><br>${esc(r.message)}<br><small>${new Date(r.created_at).toLocaleString()}</small></div><div><button class="s" onclick="setReq('${r.id}','approved')">Accept</button> <button class="d" onclick="setReq('${r.id}','rejected')">Reject</button></div></div>`).join(''):'<div class="empty">No requests found.</div>');
+ $('#rf').onchange=e=>{window._rf=e.target.value;tab('requests')}}};
+async function setReq(id,status){const {error}=await sb.from('pdf_requests').update({status}).eq('id',id);error?toast(error.message,1):tab('requests')}
+async function editPdf(id){const {data:p}=await sb.from('pdfs').select('*').eq('id',id).single();
+ dialog('Edit PDF',`<input name="title" required value="${esc(p.title)}"><textarea name="description" rows="3">${esc(p.description)}</textarea>`,async fd=>{const {error}=await sb.from('pdfs').update({title:fd.get('title'),description:fd.get('description'),updated_at:new Date()}).eq('id',id);if(error)throw error;tab('pdfs')})}
+function replacePdf(id){const i=document.createElement('input');i.type='file';i.accept='application/pdf';i.onchange=async()=>{const f=i.files[0],bad=pdfOk(f);if(bad)return toast(bad,1);
+ try{toast('Uploading…');const {data:p}=await sb.from('pdfs').select('path').eq('id',id).single(),path=rid(f);await upload('pdfs',path,f);
+  const {error}=await sb.from('pdfs').update({path,updated_at:new Date()}).eq('id',id);if(error)throw error;await sb.storage.from('pdfs').remove([p.path]);toast('PDF replaced');tab('pdfs')}catch(e){toast(e.message,1)}};i.click()}
+async function delPdf(id){if(!confirm('Delete this PDF and its requests?'))return;const {data:p}=await sb.from('pdfs').select('path').eq('id',id).single();
+ const {error}=await sb.from('pdfs').delete().eq('id',id);if(error)return toast(error.message,1);await sb.storage.from('pdfs').remove([p.path]);tab('pdfs')}
+function prodForm(id){const p=id?_pr.find(x=>x.id==id):{};
+ dialog(id?'Edit product':'Add product',`<input name="name" placeholder="Product name" required value="${esc(p.name)}"><textarea name="description" rows="3" placeholder="Description">${esc(p.description)}</textarea><input name="buy_url" type="url" placeholder="Buy Now URL (https://…)" value="${esc(p.buy_url)}"><input name="buy_text" required placeholder="Button text" value="${esc(p.buy_text||'Buy Now')}"><label>Image or video${id?' (leave empty to keep current)':''}<input name="media" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm" ${id?'':'required'}></label><progress id="pp" value="0" max="1" hidden></progress>`,
+ async(fd,b)=>{const row={name:fd.get('name'),description:fd.get('description'),buy_url:fd.get('buy_url')||null,buy_text:fd.get('buy_text'),updated_at:new Date()},f=fd.get('media');
+  if(row.buy_url&&!/^https?:\/\//.test(row.buy_url))throw new Error('URL must start with http:// or https://');
+  if(f&&f.size){if(!/^(image\/(jpeg|png|webp|gif)|video\/(mp4|webm))$/.test(f.type)||f.size>52428800)throw new Error('Use an image, MP4 or WebM up to 50 MB.');
+   const path=rid(f);$('#pp').hidden=false;await upload('media',path,f,r=>$('#pp').value=r);row.media_path=path;row.media_type=f.type.startsWith('video')?'video':'image';row.media_url=sb.storage.from('media').getPublicUrl(path).data.publicUrl;if(p.media_path)await sb.storage.from('media').remove([p.media_path])}
+  const {error}=id?await sb.from('products').update(row).eq('id',id):await sb.from('products').insert(row);if(error)throw error;tab('products')})}
+async function delProd(id){if(!confirm('Delete this product?'))return;const p=_pr.find(x=>x.id==id),{error}=await sb.from('products').delete().eq('id',id);if(error)return toast(error.message,1);if(p.media_path)await sb.storage.from('media').remove([p.media_path]);tab('products')}
+</script></body></html>
