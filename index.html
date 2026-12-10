@@ -1,46 +1,47 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Library & Shop</title><link rel="stylesheet" href="style.css"></head><body>
-<header><h1>Library & Shop</h1><button class="bell" id="bell" aria-label="Notifications">🔔<span class="dot" id="dot" hidden></span></button><div id="notes" hidden></div></header>
-<main><nav><button id="t-pdfs" class="on">PDF Library</button><button id="t-products">Products</button></nav>
-<section id="pdfs"></section><section id="products" hidden></section></main>
-<dialog id="dlg"><form id="rf"><h3 id="rt"></h3><label>Your message<textarea id="rm" rows="4" maxlength="1000" required placeholder="Why do you need this PDF?"></textarea></label><button class="s">Send request</button> <button type="button" onclick="dlg.close()">Cancel</button></form></dialog>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script><script src="config.js"></script>
-<script>
-const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY),$=s=>document.querySelector(s);
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const ls=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},sv=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
-function toast(m,e){const t=document.createElement('div');t.id='toast';t.className=e?'err':'';t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),3000)}
-let pdfs=[],prods=[],notes=[],status={},reqPdf;
-const vid=localStorage.vid||(localStorage.vid=crypto.randomUUID());
-if(!sessionStorage.v){sb.rpc('record_visit',{v:vid});sessionStorage.v=1}
-function tab(n){for(const t of['pdfs','products']){$('#'+t).hidden=t!=n;$('#t-'+t).className=t==n?'on':''}}
-$('#t-pdfs').onclick=()=>tab('pdfs');$('#t-products').onclick=()=>tab('products');
-async function load(){
- $('#pdfs').innerHTML=$('#products').innerHTML='<p>Loading…</p>';
- const [a,b,c]=await Promise.all([sb.from('pdfs').select('*').order('created_at',{ascending:false}),sb.from('products').select('*').order('created_at',{ascending:false}),sb.from('notifications').select('*').order('created_at',{ascending:false}).limit(20)]);
- if(a.error||b.error)return toast('Could not load content. Check your connection.',1);
- pdfs=a.data;prods=b.data;notes=c.data||[];
- const toks=Object.values(ls('tokens',{}));status={};
- if(toks.length){const r=await sb.rpc('request_status',{p_tokens:toks});(r.data||[]).forEach(x=>status[x.pdf_id]=x.status)}
- draw();bellDraw()}
-function draw(){
- $('#pdfs').innerHTML=pdfs.length?'<div class="grid">'+pdfs.map(p=>{const s=status[p.id];
-  const act=s=='approved'?`<button class="s" onclick="dl('${p.id}')">Download</button>`:s=='pending'?'<span class="tag">Request pending</span>':`<button onclick="ask('${p.id}')">${s=='rejected'?'Rejected: request again':'Request download'}</button>`;
-  return`<div class="card" id="pdf-${p.id}"><h3>${esc(p.title)}</h3><p>${esc(p.description)}</p>${act}</div>`}).join('')+'</div>':'<div class="empty">No PDFs yet. Check back soon.</div>';
- $('#products').innerHTML=prods.length?'<div class="grid">'+prods.map(p=>`<div class="card" id="prod-${p.id}">${p.media_type=='video'?`<video src="${esc(p.media_url)}" controls preload="metadata"></video>`:p.media_url?`<img src="${esc(p.media_url)}" alt="${esc(p.name)}" loading="lazy">`:''}<h3>${esc(p.name)}</h3><p>${esc(p.description)}</p>${p.buy_url?`<a href="${esc(p.buy_url)}" target="_blank" rel="noopener"><button class="s" style="width:100%">${esc(p.buy_text)}</button></a>`:''}</div>`).join('')+'</div>':'<div class="empty">No products yet. Check back soon.</div>'}
-function ask(id){reqPdf=id;$('#rt').textContent=pdfs.find(p=>p.id==id).title;$('#rm').value='';dlg.showModal()}
-$('#rf').onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;
- const {data,error}=await sb.rpc('submit_request',{p_pdf:reqPdf,p_msg:$('#rm').value});b.disabled=false;
- if(error)return toast('Could not send request. Try again.',1);
- const t=ls('tokens',{});t[reqPdf]=data;sv('tokens',t);dlg.close();toast('Request sent');load()};
-async function dl(id){const p=pdfs.find(x=>x.id==id),c=supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:false},global:{headers:{'x-request-token':ls('tokens',{})[id]}}});
- const {data,error}=await c.storage.from('pdfs').createSignedUrl(p.path,60,{download:p.title+'.pdf'});
- if(error)return toast('Download not permitted.',1);location.href=data.signedUrl}
-function bellDraw(){const r=ls('read',[]);$('#dot').hidden=!notes.some(n=>!r.includes(n.id));
- $('#notes').innerHTML=notes.length?notes.map(n=>`<div class="${r.includes(n.id)?'':'u'}" onclick="go('${n.id}')">${esc(n.title)}<br><small>${new Date(n.created_at).toLocaleString()}</small></div>`).join(''):'<div>No notifications yet.</div>'}
-$('#bell').onclick=()=>$('#notes').hidden=!$('#notes').hidden;
-function go(id){const n=notes.find(x=>x.id==id),r=ls('read',[]);if(!r.includes(id)){r.push(id);sv('read',r)}
- $('#notes').hidden=true;bellDraw();tab(n.kind=='pdf'?'pdfs':'products');
- const el=document.getElementById((n.kind=='pdf'?'pdf-':'prod-')+n.ref_id);if(!el)return toast('This item was removed.',1);
- el.scrollIntoView({behavior:'smooth',block:'center'});el.classList.add('hl');setTimeout(()=>el.classList.remove('hl'),3000)}
-load();
-</script></body></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <title>D&amp;F — Historical Stories</title>
+  <meta name="description" content="D&F: historical stories with summaries and chapter-by-chapter reading links.">
+</head>
+<body>
+  <header class="site-header">
+    <nav class="wrap nav" aria-label="Main">
+      <a class="logo" href="index.html">D&amp;F</a>
+      <button class="nav-toggle" aria-label="Open menu" aria-expanded="false">☰</button>
+      <ul class="nav-links">
+        <li><a href="index.html#home">Home</a></li>
+        <li><a href="index.html#stories">Stories</a></li>
+      </ul>
+    </nav>
+  </header>
+  <main>
+    <section id="home" class="hero">
+      <div class="wrap">
+        <p class="mark" aria-hidden="true">&amp;</p>
+        <h1>Stories from the past, told chapter by chapter</h1>
+        <p>Find a historical story, read its summary, then follow each chapter to its source.</p>
+        <a class="btn" href="#stories">Browse stories</a>
+      </div>
+    </section>
+    <section id="stories" class="wrap">
+      <h2>Stories</h2>
+      <label class="sr-only" for="search">Search stories by name</label>
+      <input id="search" class="search" type="search" placeholder="Search stories by name…" autocomplete="off">
+      <div id="storyMsg" aria-live="polite"></div>
+      <div id="stories-grid" class="grid"></div>
+    </section>
+  </main>
+  <footer class="site-footer"><div class="wrap">© <span id="year"></span> D&amp;F. Stories from the past, chapter by chapter.</div></footer>
+  <div id="toast" class="toast" role="alert"></div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+  <script src="supabase.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
