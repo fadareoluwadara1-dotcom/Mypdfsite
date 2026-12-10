@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <meta name="robots" content="noindex">
+  <title>Admin login — D&amp;F</title>
+</head>
+<body>
+  <header class="site-header"><nav class="wrap nav"><a class="logo" href="index.html">D&amp;F</a></nav></header>
+  <main class="wrap">
+    <form id="loginForm" class="auth-box" novalidate>
+      <h1>Admin login</h1>
+      <label>Email<input id="email" type="email" autocomplete="username" required></label>
+      <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+      <button id="loginBtn" class="btn full" type="submit">Log in</button>
+      <p class="hint">Admin accounts are created by the site owner. <a href="index.html">Back to the site</a></p>
+    </form>
+  </main>
+  <div id="toast" class="toast" role="alert"></div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+  <script src="supabase.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>
