@@ -7,7 +7,10 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&
 let pdfs = [], statuses = {}, activePdf = null;
 
 async function init() {
-  sb.rpc("log_visit", { p_visitor: deviceId });          // counts once per day
+  // Count this visitor once per day (must be awaited or the request is never sent)
+  const { error: vErr } = await sb.rpc("log_visit", { p_visitor: deviceId });
+  if (vErr) console.error("Visit log failed:", vErr.message);
+
   await refresh();
   setInterval(refreshStatuses, 20000);                   // pick up approvals
 }
