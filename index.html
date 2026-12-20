@@ -1,52 +1,39 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
-  <title>D&amp;F </title>
-  <meta name="description" content="D&F: historical stories with summaries and chapter-by-chapter reading links.">
-
-  
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%236B1E25'/%3E%3Ctext x='20' y='43' font-family='Arial, sans-serif' font-size='28' font-weight='bold' fill='%23E8DDC7'%3ED%3C/text%3E%3Ctext x='27' y='41' font-family='Arial, sans-serif' font-size='20' font-weight='bold' fill='%23263B55'%3E%26amp;%3C/text%3E%3Ctext x='41' y='43' font-family='Arial, sans-serif' font-size='28' font-weight='bold' fill='%23E8DDC7'%3EF%3C/text%3E%3C/svg%3E">
-
-
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF Library</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="site-header">
-    <nav class="wrap nav" aria-label="Main">
-      <a class="logo" href="index.html">D&amp;F</a>
-      <button class="nav-toggle" aria-label="Open menu" aria-expanded="false">☰</button>
-      <ul class="nav-links">
-        <li><a href="index.html#home">Home</a></li>
-        <li><a href="index.html#stories">Stories</a></li>
-      </ul>
-    </nav>
+<div class="wrap">
+  <header class="top">
+    <h1>PDF Library</h1>
+    <a href="admin.html" class="meta">Admin</a>
   </header>
-  <main>
-    <section id="home" class="hero">
-      <div class="wrap">
-        <p class="mark" aria-hidden="true">&amp;</p>
-        <h1>Stories from the past, told chapter by chapter</h1>
-        <p>Find a historical story, read its summary, then follow each chapter to its source.</p>
-        <a class="btn" href="#stories">Browse stories</a>
-      </div>
-    </section>
-    <section id="stories" class="wrap">
-      <h2>Stories</h2>
-      <label class="sr-only" for="search">Search stories by name</label>
-      <input id="search" class="search" type="search" placeholder="Search stories by name…" autocomplete="off">
-      <div id="storyMsg" aria-live="polite"></div>
-      <div id="stories-grid" class="grid"></div>
-    </section>
-  </main>
-  <footer class="site-footer"><div class="wrap">© <span id="year"></span> D&amp;F. Stories from the past, chapter by chapter.</div></footer>
-  <div id="toast" class="toast" role="alert"></div>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-  <script src="supabase.js"></script>
-  <script src="script.js"></script>
+  <p class="sub">Request a file. Once the admin approves, you can download it.</p>
+  <div id="list"><p class="meta">Loading files…</p></div>
+</div>
+
+<dialog id="dlg">
+  <h2 id="dlgTitle">Request download</h2>
+  <form id="reqForm" method="dialog" onsubmit="return false">
+    <label for="phone">Phone number</label>
+    <input id="phone" type="tel" inputmode="tel" placeholder="+2348012345678" required>
+    <label for="reason">Why do you need this file?</label>
+    <textarea id="reason" rows="3" required></textarea>
+    <div id="dlgMsg"></div>
+    <div class="actions">
+      <button id="sendBtn" type="button">Send request</button>
+      <button id="cancelBtn" type="button" class="ghost">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
