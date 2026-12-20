@@ -1,196 +1,150 @@
-// Admin login + dashboard. Security is enforced by Supabase RLS and the
-// is_admin() check in the database; these page checks are only for UX.
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let filter = "pending";
 
-const $ = id => document.getElementById(id);
-async function isAdmin() {
-  const { data, error } = await db.rpc('is_admin');
-  return !error && data === true;
+// ---------- AUTH ----------
+async function boot() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return show("login");
+  const { data } = await sb.from("admins").select("user_id").maybeSingle();
+  if (!data) { await sb.auth.signOut(); show("login"); $("loginMsg").innerHTML = `<div class="msg err">This account is not an admin.</div>`; return; }
+  show("app"); loadRequests();
 }
-function busy(btn, on, label) {
-  if (!btn) return;
-  btn.disabled = on;
-  if (on) { btn.dataset.l = btn.textContent; btn.textContent = label || 'Please wait…'; }
-  else if (btn.dataset.l) btn.textContent = btn.dataset.l;
-}
+function show(v) { $("loginView").classList.toggle("hidden", v !== "login"); $("appView").classList.toggle("hidden", v !== "app"); }
 
-// ================= LOGIN PAGE =================
-const loginForm = $('loginForm');
-if (loginForm) {
-  // Already signed in as admin? Go straight to the dashboard.
-  (async () => {
-    const { data: { session } } = await db.auth.getSession();
-    if (session && await isAdmin()) location.replace('admin.html');
-  })();
+$("loginBtn").onclick = async () => {
+  $("loginMsg").innerHTML = "";
+  const { error } = await sb.auth.signInWithPassword({ email: $("email").value.trim(), password: $("pass").value });
+  if (error) { $("loginMsg").innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
+  boot();
+};
+$("logoutBtn").onclick = async () => { await sb.auth.signOut(); show("login"); };
 
-  loginForm.addEventListener('submit', async e => {
-    e.preventDefault();
-    const btn = $('loginBtn'), email = $('email').value.trim(), password = $('password').value;
-    if (!email || !password) return toast('Enter your email and password.', 'err');
-    busy(btn, true, 'Logging in…');
-    const { error } = await db.auth.signInWithPassword({ email, password });
-    if (error) { busy(btn, false); return toast(error.message, 'err'); }
-    if (!(await isAdmin())) {
-      await db.auth.signOut();
-      busy(btn, false);
-      return toast('This account does not have administrator access.', 'err');
-    }
-    location.replace('admin.html');
-  });
-}
+// ---------- TABS ----------
+$("tabs").addEventListener("click", (e) => {
+  const t = e.target.closest("button")?.dataset.tab; if (!t) return;
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+  ["requests","upload","files","visitors"].forEach(n => $("tab-" + n).classList.toggle("hidden", n !== t));
+  if (t === "requests") loadRequests();
+  if (t === "files") loadFiles();
+  if (t === "visitors") loadStats();
+});
 
-// ================= DASHBOARD =================
-const dash = $('dashboard');
-if (dash) {
-  let stories = [];
+// ---------- REQUESTS ----------
+$("filters").addEventListener("click", (e) => {
+  const f = e.target.dataset.f; if (!f) return;
+  filter = f;
+  document.querySelectorAll("#filters button").forEach(b => b.classList.toggle("ghost", b.dataset.f !== f));
+  loadRequests();
+});
+$("reloadReq").onclick = loadRequests;
 
-  // Gate: redirect anyone who is not a signed-in administrator.
-  (async () => {
-    const { data: { session } } = await db.auth.getSession();
-    if (!session || !(await isAdmin())) {
-      if (session) await db.auth.signOut();
-      return location.replace('login.html');
-    }
-    $('gate').remove();
-    dash.hidden = false;
-    $('adminEmail').textContent = session.user.email;
-    await Promise.all([loadStories(), loadStats()]);
-    setInterval(loadStats, 60000); // refresh visitor stats every minute
-  })();
-
-  db.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') location.replace('login.html'); });
-  $('logoutBtn').onclick = async () => { await db.auth.signOut(); location.replace('login.html'); };
-
-  // ---- Visitor statistics ----
-  async function loadStats() {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-    const { data, error } = await db.rpc('visitor_stats', { p_tz: tz });
-    if (error) return toast('Visitor stats could not load: ' + error.message, 'err');
-    ['daily', 'weekly', 'monthly', 'yearly'].forEach(k => ($(k).textContent = data[k]));
-    const days = data.last7 || [];
-    const max = Math.max(1, ...days.map(d => d.count));
-    $('chart').innerHTML = days.map(d => `
-      <div class="bar-col" title="${d.count} visitors">
-        <span>${d.count}</span>
-        <div class="bar" style="height:${(d.count / max) * 100}%"></div>
-        <small>${new Date(d.day + 'T12:00').toLocaleDateString(undefined, { weekday: 'short' })}</small>
-      </div>`).join('');
-  }
-
-  // ---- Story list ----
-  async function loadStories() {
-    $('storyList').innerHTML = spinner('Loading stories…');
-    const { data, error } = await db.from('stories')
-      .select('id,title,summary,is_published,chapters(id,chapter_number,chapter_title,reference_url)')
-      .order('created_at', { ascending: false });
-    if (error) { $('storyList').innerHTML = '<p class="msg">Stories could not load. Refresh to try again.</p>'; return; }
-    stories = data;
-    const pub = data.filter(s => s.is_published).length;
-    $('pubCount').textContent = pub;
-    $('draftCount').textContent = data.length - pub;
-    $('chapCount').textContent = data.reduce((n, s) => n + s.chapters.length, 0);
-    $('storyList').innerHTML = data.length ? data.map(s => `
-      <article class="admin-story">
+async function loadRequests() {
+  const { data, error } = await sb.from("download_requests")
+    .select("*, pdfs(title)").eq("status", filter).order("created_at", { ascending: false });
+  if (error) { $("reqList").innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
+  $("reqList").innerHTML = data.length ? data.map(r => `
+    <div class="card">
+      <div class="row">
         <div>
-          <h3>${esc(s.title)}</h3>
-          <span class="badge ${s.is_published ? 'pub' : ''}">${s.is_published ? 'Published' : 'Unpublished'}</span>
-          <small>${s.chapters.length} chapter${s.chapters.length === 1 ? '' : 's'}</small>
+          <strong>${esc(r.pdfs?.title || "Deleted file")}</strong>
+          <div class="meta">${new Date(r.created_at).toLocaleString()}</div>
         </div>
-        <div class="actions">
-          <button class="btn sm sec" data-act="edit" data-id="${s.id}">Edit Story</button>
-          <button class="btn sm" data-act="toggle" data-id="${s.id}">${s.is_published ? 'Unpublish Story' : 'Publish Story'}</button>
-          <button class="btn sm danger" data-act="delete" data-id="${s.id}">Delete Story</button>
-        </div>
-      </article>`).join('') : '<p class="msg">No stories yet. Select “+ Create New Story” to add your first.</p>';
-  }
-
-  // Edit / Publish / Unpublish / Delete (event delegation)
-  $('storyList').addEventListener('click', async e => {
-    const btn = e.target.closest('button[data-act]');
-    if (!btn) return;
-    const s = stories.find(x => x.id === btn.dataset.id);
-    if (!s) return;
-    if (btn.dataset.act === 'edit') return openForm(s);
-
-    if (btn.dataset.act === 'toggle') {
-      busy(btn, true, s.is_published ? 'Unpublishing…' : 'Publishing…');
-      const { error } = await db.from('stories').update({ is_published: !s.is_published }).eq('id', s.id);
-      busy(btn, false);
-      if (error) return toast('Status change failed: ' + error.message, 'err');
-      toast(s.is_published ? 'Story unpublished.' : 'Story published.');
-      return loadStories();
-    }
-
-    if (btn.dataset.act === 'delete') {
-      if (!confirm(`Delete “${s.title}” and all ${s.chapters.length} chapters? This cannot be undone.`)) return;
-      busy(btn, true, 'Deleting…');
-      const { error } = await db.from('stories').delete().eq('id', s.id);
-      busy(btn, false);
-      if (error) return toast('Delete failed: ' + error.message, 'err');
-      toast('Story deleted.');
-      if ($('storyId').value === s.id) $('editor').hidden = true;
-      loadStories();
-    }
-  });
-
-  // ---- Create / edit form ----
-  const form = $('storyForm'), rows = $('chapterRows');
-
-  function renumber() {
-    rows.querySelectorAll('.cnum').forEach((el, i) => (el.textContent = 'Chapter ' + (i + 1)));
-  }
-  function addChapter(c = {}) {
-    const row = document.createElement('div');
-    row.className = 'chapter-row';
-    row.innerHTML = `
-      <div class="row-head"><strong class="cnum"></strong>
-        <button type="button" class="link-btn">Remove</button></div>
-      <label>Chapter Title<input class="c-title" required maxlength="200" value="${esc(c.chapter_title || '')}"></label>
-      <label>Chapter Reference Link<input class="c-url" type="url" required placeholder="https://example.com/chapter-1" value="${esc(c.reference_url || '')}"></label>`;
-    row.querySelector('.link-btn').onclick = () => { row.remove(); renumber(); };
-    rows.append(row);
-    renumber();
-    return row;
-  }
-  function openForm(s) {
-    form.reset();
-    $('storyId').value = s?.id || '';
-    $('title').value = s?.title || '';
-    $('summary').value = s?.summary || '';
-    rows.innerHTML = '';
-    [...(s?.chapters || [])].sort((a, b) => a.chapter_number - b.chapter_number).forEach(addChapter);
-    if (!rows.children.length) addChapter();
-    $('formTitle').textContent = s ? 'Edit Story' : 'Create New Story';
-    $('editor').hidden = false;
-    $('editor').scrollIntoView({ behavior: 'smooth' });
-    $('title').focus({ preventScroll: true });
-  }
-
-  $('newStoryBtn').onclick = () => openForm();
-  $('addChapterBtn').onclick = () => addChapter().querySelector('.c-title').focus();
-  $('cancelBtn').onclick = () => ($('editor').hidden = true);
-
-  // Save Story: story + chapters saved together via save_story()
-  form.addEventListener('submit', async e => {
-    e.preventDefault();
-    const title = $('title').value.trim(), summary = $('summary').value.trim();
-    if (!title || !summary) return toast('Story name and summary are required.', 'err');
-    if (!form.checkValidity()) return form.reportValidity();
-    const chapters = [...rows.children].map(r => ({
-      title: r.querySelector('.c-title').value.trim(),
-      url: r.querySelector('.c-url').value.trim()
-    }));
-    if (chapters.some(c => !c.title)) return toast('Every chapter needs a title.', 'err');
-    if (chapters.some(c => !/^https?:\/\//i.test(c.url))) return toast('Reference links must start with http:// or https://', 'err');
-
-    const btn = $('saveBtn');
-    busy(btn, true, 'Saving…');
-    const { error } = await db.rpc('save_story', {
-      p_id: $('storyId').value || null, p_title: title, p_summary: summary, p_chapters: chapters
-    });
-    busy(btn, false);
-    if (error) return toast('Save failed: ' + error.message, 'err');
-    toast('Story saved.');
-    $('editor').hidden = true;
-    loadStories();
-  });
+        <span class="badge ${r.status}">${r.status}</span>
+      </div>
+      <p><b>Phone:</b> <a href="tel:${esc(r.phone)}">${esc(r.phone)}</a>
+         · <a href="https://wa.me/${esc(r.phone.replace(/\D/g, ""))}" target="_blank" rel="noopener">WhatsApp</a></p>
+      <p><b>Reason:</b> ${esc(r.reason)}</p>
+      <div class="actions">
+        ${r.status !== "approved" ? `<button class="ok" data-act="approved" data-id="${r.id}">Approve</button>` : ""}
+        ${r.status !== "rejected" ? `<button class="bad" data-act="rejected" data-id="${r.id}">Reject</button>` : ""}
+      </div>
+    </div>`).join("") : `<p class="meta">No ${filter} requests.</p>`;
+  const { count } = await sb.from("download_requests").select("id", { count: "exact", head: true }).eq("status", "pending");
+  $("pendCount").textContent = count ? `(${count})` : "";
 }
+$("reqList").addEventListener("click", async (e) => {
+  const { act, id } = e.target.dataset; if (!act) return;
+  e.target.disabled = true;
+  const { error } = await sb.from("download_requests").update({ status: act, decided_at: new Date().toISOString() }).eq("id", id);
+  if (error) alert(error.message);
+  loadRequests();
+});
+
+// ---------- UPLOAD WITH PROGRESS ----------
+$("uploadBtn").onclick = async () => {
+  const file = $("fFile").files[0], title = $("fTitle").value.trim();
+  const msg = $("upMsg"); msg.innerHTML = "";
+  if (!title || !file) { msg.innerHTML = `<div class="msg err">Add a title and choose a PDF.</div>`; return; }
+  if (file.type !== "application/pdf") { msg.innerHTML = `<div class="msg err">Only PDF files are allowed.</div>`; return; }
+
+  const { data: { session } } = await sb.auth.getSession();
+  const path = `${crypto.randomUUID()}.pdf`;
+  const xhr = new XMLHttpRequest();
+  const started = Date.now();
+  $("uploadBtn").disabled = true;
+
+  xhr.upload.onprogress = (e) => {
+    if (!e.lengthComputable) return;
+    const pct = Math.round(e.loaded / e.total * 100);
+    const secs = (Date.now() - started) / 1000 || 1;
+    const speed = e.loaded / secs;
+    const left = (e.total - e.loaded) / speed;
+    $("bar").style.width = pct + "%";
+    $("speed").textContent = `${pct}% · ${fmt(speed)}/s · ${Math.ceil(left)}s left`;
+  };
+  xhr.onload = async () => {
+    if (xhr.status >= 200 && xhr.status < 300) {
+      const { error } = await sb.from("pdfs").insert({
+        title, description: $("fDesc").value.trim() || null, file_path: path, file_size: file.size });
+      msg.innerHTML = error ? `<div class="msg err">${esc(error.message)}</div>` : `<div class="msg good">Uploaded successfully.</div>`;
+      if (!error) { $("fTitle").value = $("fDesc").value = $("fFile").value = ""; }
+    } else {
+      let m = "Upload failed."; try { m = JSON.parse(xhr.responseText).message || m; } catch {}
+      msg.innerHTML = `<div class="msg err">${esc(m)}</div>`;
+    }
+    $("uploadBtn").disabled = false;
+  };
+  xhr.onerror = () => { msg.innerHTML = `<div class="msg err">Network error. Try again.</div>`; $("uploadBtn").disabled = false; };
+
+  xhr.open("POST", `${SUPABASE_URL}/storage/v1/object/pdfs/${path}`);
+  xhr.setRequestHeader("Authorization", `Bearer ${session.access_token}`);
+  xhr.setRequestHeader("apikey", SUPABASE_ANON_KEY);
+  xhr.setRequestHeader("Content-Type", "application/pdf");
+  xhr.send(file);
+};
+const fmt = (b) => b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : (b / 1024).toFixed(0) + " KB";
+
+// ---------- FILES ----------
+async function loadFiles() {
+  const { data, error } = await sb.from("pdfs").select("*").order("created_at", { ascending: false });
+  if (error) { $("fileList").innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
+  $("fileList").innerHTML = data.length ? data.map(p => `
+    <div class="card row">
+      <div><strong>${esc(p.title)}</strong>
+        <div class="meta">${p.file_size ? fmt(p.file_size) + " · " : ""}${new Date(p.created_at).toLocaleDateString()}</div></div>
+      <button class="bad" data-del="${p.id}" data-path="${esc(p.file_path)}">Delete</button>
+    </div>`).join("") : `<p class="meta">No files uploaded.</p>`;
+}
+$("fileList").addEventListener("click", async (e) => {
+  const id = e.target.dataset.del; if (!id) return;
+  if (!confirm("Delete this file and all its requests?")) return;
+  await sb.storage.from("pdfs").remove([e.target.dataset.path]);
+  const { error } = await sb.from("pdfs").delete().eq("id", id);
+  if (error) alert(error.message);
+  loadFiles();
+});
+
+// ---------- VISITORS ----------
+async function loadStats() {
+  const { data, error } = await sb.rpc("visit_stats");
+  if (error) { alert(error.message); return; }
+  $("sToday").textContent = data.today; $("sWeek").textContent = data.week; $("sMonth").textContent = data.month;
+  const max = Math.max(1, ...data.daily.map(d => d.count));
+  $("bars").innerHTML = data.daily.map(d => {
+    const label = new Date(d.day + "T00:00:00").toLocaleDateString(undefined, { weekday: "short" });
+    return `<div style="height:${Math.max(3, d.count / max * 100)}%"><em>${d.count}</em><span>${label}</span></div>`;
+  }).join("");
+}
+
+boot();
