@@ -1,65 +1,90 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
-  <meta name="robots" content="noindex">
-  <title>Dashboard — D&amp;F</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin · PDF Library</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="site-header">
-    <nav class="wrap nav">
-      <a class="logo" href="index.html">D&amp;F</a>
-      <div class="admin-user"><span id="adminEmail"></span>
-        <button id="logoutBtn" class="btn sm ghost">Log out</button></div>
-    </nav>
-  </header>
-  <div id="gate" class="wrap"><p class="msg"><span class="spinner"></span> Checking access…</p></div>
+<div class="wrap">
 
-  <main id="dashboard" class="wrap dash" hidden>
-    <h1>Dashboard</h1>
-    <div class="stats">
-      <div class="stat"><b id="pubCount">–</b><span>Published stories</span></div>
-      <div class="stat"><b id="draftCount">–</b><span>Unpublished stories</span></div>
-      <div class="stat"><b id="chapCount">–</b><span>Total chapters</span></div>
-      <div class="stat"><b id="daily">–</b><span>Visitors today</span></div>
-      <div class="stat"><b id="weekly">–</b><span>Visitors this week</span></div>
-      <div class="stat"><b id="monthly">–</b><span>Visitors this month</span></div>
-      <div class="stat"><b id="yearly">–</b><span>Visitors this year</span></div>
+  <section id="loginView" class="hidden">
+    <h1>Admin login</h1>
+    <div class="card">
+      <label for="email">Email</label>
+      <input id="email" type="email" autocomplete="username">
+      <label for="pass">Password</label>
+      <input id="pass" type="password" autocomplete="current-password">
+      <div id="loginMsg"></div>
+      <button id="loginBtn">Sign in</button>
     </div>
-    <h2 class="sub">Unique visitors, last 7 days</h2>
-    <div id="chart" class="chart" aria-label="Visitors per day"></div>
+    <a href="index.html" class="meta">Back to library</a>
+  </section>
 
-    <div class="bar-head">
-      <h2 class="sub">Stories</h2>
-      <button id="newStoryBtn" class="btn">+ Create New Story</button>
+  <section id="appView" class="hidden">
+    <header class="top">
+      <h1>Admin</h1>
+      <div class="actions">
+        <a href="index.html" class="btn ghost" style="background:none;border:1px solid var(--line);color:var(--ink)">Library</a>
+        <button id="logoutBtn" class="ghost">Sign out</button>
+      </div>
+    </header>
+
+    <div class="tabs" id="tabs">
+      <button data-tab="requests" class="on">Requests <span id="pendCount"></span></button>
+      <button data-tab="upload">Upload</button>
+      <button data-tab="files">Files</button>
+      <button data-tab="visitors">Visitors</button>
     </div>
 
-    <section id="editor" class="panel" hidden>
-      <h2 id="formTitle">Create New Story</h2>
-      <form id="storyForm" novalidate>
-        <input type="hidden" id="storyId">
-        <label>Story Name<input id="title" required maxlength="200"></label>
-        <label>Story Summary<textarea id="summary" rows="6" required></textarea></label>
-        <h3>Chapters</h3>
-        <div id="chapterRows"></div>
-        <button type="button" id="addChapterBtn" class="btn sec">+ Add Another Chapter</button>
-        <div class="form-actions">
-          <button type="submit" id="saveBtn" class="btn">Save Story</button>
-          <button type="button" id="cancelBtn" class="link-btn">Cancel</button>
+    <div id="tab-requests">
+      <div class="row" style="margin-bottom:12px">
+        <div class="actions" id="filters">
+          <button data-f="pending" class="">Pending</button>
+          <button data-f="approved" class="ghost">Approved</button>
+          <button data-f="rejected" class="ghost">Rejected</button>
         </div>
-      </form>
-    </section>
+        <button id="reloadReq" class="ghost">Refresh</button>
+      </div>
+      <div id="reqList"></div>
+    </div>
 
-    <div id="storyList"></div>
-  </main>
-  <div id="toast" class="toast" role="alert"></div>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-  <script src="supabase.js"></script>
-  <script src="admin.js"></script>
+    <div id="tab-upload" class="hidden">
+      <div class="card">
+        <label for="fTitle">Title</label>
+        <input id="fTitle" type="text">
+        <label for="fDesc">Description (optional)</label>
+        <input id="fDesc" type="text">
+        <label for="fFile">PDF file</label>
+        <input id="fFile" type="file" accept="application/pdf">
+        <button id="uploadBtn">Upload PDF</button>
+        <div class="progress"><i id="bar"></i></div>
+        <div class="meta" id="speed">Waiting for file…</div>
+        <div id="upMsg"></div>
+      </div>
+    </div>
+
+    <div id="tab-files" class="hidden"><div id="fileList"></div></div>
+
+    <div id="tab-visitors" class="hidden">
+      <div class="stats">
+        <div class="stat"><b id="sToday">–</b><span class="meta">Today</span></div>
+        <div class="stat"><b id="sWeek">–</b><span class="meta">Last 7 days</span></div>
+        <div class="stat"><b id="sMonth">–</b><span class="meta">This month</span></div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <h2>Last 7 days</h2>
+        <div class="bars" id="bars" style="margin-bottom:24px"></div>
+      </div>
+      <p class="meta">Counts are unique visitors (one per device per day).</p>
+    </div>
+  </section>
+
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="admin.js"></script>
 </body>
 </html>
